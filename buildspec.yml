@@ -1,0 +1,17 @@
+version: 0.2
+phases:
+  install:
+    runtime-versions:
+      nodejs: 20
+  build:
+    commands:
+      # 1) Lambda: se empaquetan SOLO index.js e index.js.map
+      - cd lambda && npm install && npm run build && cd dist && zip -q ../../function.zip index.js index.js.map && cd ../..
+      - aws lambda update-function-code --function-name "$LAMBDA_NAME" --zip-file fileb://function.zip
+      - aws lambda wait function-updated --function-name "$LAMBDA_NAME"
+      # 2) Frontend Angular
+      - cd frontend
+      - sed -i "s|__API_URL__|$API_URL|; s|__API_KEY__|$API_KEY|" src/environments/environment.ts
+      - npm install && npx ng build
+      - aws s3 sync dist/rag-neon/browser "s3://$SITE_BUCKET" --delete
+      - aws cloudfront create-invalidation --distribution-id "$DISTRIBUTION_ID" --paths "/*"

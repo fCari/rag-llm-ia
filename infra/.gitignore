@@ -1,0 +1,9 @@
+
+*.bin
+*.gguf
+*.safetensors
+*.pt
+models/
+data/
+chroma_db/
+*.sqlite3

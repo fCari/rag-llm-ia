@@ -1,0 +1,50 @@
+cd "C:\Apps\proyectos ia\tag llm"
+@"
+# Terraform
+.terraform/
+**/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+*.tfvars.json
+crash.log
+crash.*.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+.terraformrc
+terraform.rc
+
+# Lambda (empaquetados y dependencias)
+*.zip
+.aws-sam/
+.serverless/
+build/
+package/
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Angular / Node
+node_modules/
+dist/
+.angular/
+coverage/
+tmp/
+*.log
+npm-debug.log*
+
+# Secretos y entorno
+.env
+.env.*
+*.pem
+*.key
+
+# Editor / sistema
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+"@ | Set-Content .gitignore -Encoding utf8

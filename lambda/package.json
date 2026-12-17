@@ -1,0 +1,9 @@
+{
+  "name": "rag-lambda",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "build": "esbuild src/index.js --bundle --platform=node --target=node20 --sourcemap --external:@aws-sdk/* --outfile=dist/index.js"
+  },
+  "devDependencies": { "esbuild": "^0.25.0" }
+}
