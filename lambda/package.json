@@ -1,9 +1,14 @@
 {
   "name": "rag-lambda",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
   "scripts": {
-    "build": "esbuild src/index.js --bundle --platform=node --target=node20 --sourcemap --external:@aws-sdk/* --outfile=dist/index.js"
+    "test": "node --test",
+    "build": "esbuild src/api.js --bundle --platform=node --target=node20 --sourcemap \"--external:@aws-sdk/client-*\" --external:@aws-sdk/lib-dynamodb --outfile=dist/api/index.js && esbuild src/ingest.js --bundle --platform=node --target=node20 --sourcemap \"--external:@aws-sdk/client-*\" --external:@aws-sdk/lib-dynamodb --outfile=dist/ingest/index.js"
+  },
+  "dependencies": {
+    "@aws-sdk/s3-request-presigner": "^3.700.0",
+    "unpdf": "^1.0.0"
   },
   "devDependencies": { "esbuild": "^0.25.0" }
 }

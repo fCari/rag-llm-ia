@@ -34,6 +34,62 @@ resource "aws_dynamodb_table" "chunks" {
   }
 }
 
+resource "aws_dynamodb_table" "docs" {
+  name         = "${local.name}-docs"
+  billing_mode = "PAY_PER_REQUEST"
+  hash_key     = "docId"
+  attribute {
+    name = "docId"
+    type = "S"
+  }
+}
+
+# PDFs / textos originales. La ingesta se dispara por evento S3 (ver más abajo).
+resource "aws_s3_bucket" "docs" {
+  bucket        = "${local.name}-docs-${local.acct}"
+  force_destroy = true
+}
+
+resource "aws_s3_bucket_public_access_block" "docs" {
+  bucket                  = aws_s3_bucket.docs.id
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
+resource "aws_s3_bucket_server_side_encryption_configuration" "docs" {
+  bucket = aws_s3_bucket.docs.id
+  rule {
+    apply_server_side_encryption_by_default {
+      sse_algorithm = "AES256"
+    }
+  }
+}
+
+resource "aws_s3_bucket_cors_configuration" "docs" {
+  bucket = aws_s3_bucket.docs.id
+  cors_rule {
+    allowed_methods = ["PUT", "GET"]
+    allowed_origins = ["https://${aws_cloudfront_distribution.site.domain_name}", "http://localhost:4200"]
+    allowed_headers = ["*"]
+    expose_headers  = ["ETag"]
+    max_age_seconds = 3600
+  }
+}
+
+resource "aws_s3_bucket_lifecycle_configuration" "docs" {
+  bucket = aws_s3_bucket.docs.id
+  rule {
+    id     = "abort-incomplete-uploads"
+    status = "Enabled"
+    filter {}
+    abort_incomplete_multipart_upload {
+      days_after_initiation = 1
+    }
+  }
+}
+
 resource "aws_s3_bucket" "artifacts" {
   bucket        = "${local.name}-artifacts-${local.acct}"
   force_destroy = true
@@ -94,8 +150,23 @@ resource "aws_iam_role_policy" "lambda" {
     Statement = [
       {
         Effect   = "Allow"
-        Action   = ["dynamodb:PutItem", "dynamodb:Query", "dynamodb:Scan", "dynamodb:BatchWriteItem", "dynamodb:DeleteItem"]
+        Action   = ["dynamodb:Query", "dynamodb:Scan", "dynamodb:BatchWriteItem", "dynamodb:DeleteItem"]
         Resource = aws_dynamodb_table.chunks.arn
+      },
+      {
+        Effect   = "Allow"
+        Action   = ["dynamodb:PutItem", "dynamodb:GetItem", "dynamodb:Scan", "dynamodb:DeleteItem"]
+        Resource = aws_dynamodb_table.docs.arn
+      },
+      {
+        Effect   = "Allow"
+        Action   = ["s3:PutObject", "s3:GetObject", "s3:DeleteObject"]
+        Resource = "${aws_s3_bucket.docs.arn}/*"
+      },
+      {
+        Effect   = "Allow"
+        Action   = ["s3:ListBucket"]
+        Resource = aws_s3_bucket.docs.arn
       },
       {
         Effect   = "Allow"
@@ -119,6 +190,8 @@ resource "aws_lambda_function" "rag" {
   environment {
     variables = {
       TABLE         = aws_dynamodb_table.chunks.name
+      DOCS_TABLE    = aws_dynamodb_table.docs.name
+      DOCS_BUCKET   = aws_s3_bucket.docs.bucket
       MODEL_ID      = var.model_id
       EMBED_MODEL   = "amazon.titan-embed-text-v2:0"
       API_KEY       = random_password.api_key.result
@@ -157,6 +230,74 @@ resource "aws_lambda_permission" "url_invoke_fn" {
   function_name            = aws_lambda_function.rag.function_name
   principal                = "*"
   invoked_via_function_url = true
+}
+
+# ───────────── Lambda de ingesta (S3 → texto → embeddings → DynamoDB) ─────────────
+resource "aws_iam_role" "ingest" {
+  name               = "${local.name}-ingest"
+  assume_role_policy = data.aws_iam_policy_document.lambda_assume.json
+}
+
+resource "aws_iam_role_policy_attachment" "ingest_logs" {
+  role       = aws_iam_role.ingest.name
+  policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
+}
+
+resource "aws_iam_role_policy" "ingest" {
+  role = aws_iam_role.ingest.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      { Effect = "Allow", Action = ["s3:GetObject"], Resource = "${aws_s3_bucket.docs.arn}/*" },
+      { Effect = "Allow", Action = ["dynamodb:PutItem", "dynamodb:BatchWriteItem"], Resource = aws_dynamodb_table.chunks.arn },
+      { Effect = "Allow", Action = ["dynamodb:GetItem", "dynamodb:UpdateItem"], Resource = aws_dynamodb_table.docs.arn },
+      { Effect = "Allow", Action = ["bedrock:InvokeModel"], Resource = "arn:aws:bedrock:${var.region}::foundation-model/amazon.titan-embed-text-v2:0" }
+    ]
+  })
+}
+
+resource "aws_lambda_function" "ingest" {
+  function_name    = "${local.name}-ingest"
+  role             = aws_iam_role.ingest.arn
+  runtime          = "nodejs20.x"
+  handler          = "index.handler"
+  timeout          = 300
+  memory_size      = 1024
+  filename         = data.archive_file.placeholder.output_path
+  source_code_hash = data.archive_file.placeholder.output_base64sha256
+
+  environment {
+    variables = {
+      TABLE        = aws_dynamodb_table.chunks.name
+      DOCS_TABLE   = aws_dynamodb_table.docs.name
+      DOCS_BUCKET  = aws_s3_bucket.docs.bucket
+      EMBED_MODEL  = "amazon.titan-embed-text-v2:0"
+      NODE_OPTIONS = "--enable-source-maps"
+    }
+  }
+
+  lifecycle {
+    ignore_changes = [filename, source_code_hash]
+  }
+}
+
+resource "aws_lambda_permission" "s3_ingest" {
+  statement_id   = "AllowS3Invoke"
+  action         = "lambda:InvokeFunction"
+  function_name  = aws_lambda_function.ingest.function_name
+  principal      = "s3.amazonaws.com"
+  source_arn     = aws_s3_bucket.docs.arn
+  source_account = local.acct
+}
+
+resource "aws_s3_bucket_notification" "docs" {
+  bucket = aws_s3_bucket.docs.id
+  lambda_function {
+    lambda_function_arn = aws_lambda_function.ingest.arn
+    events              = ["s3:ObjectCreated:*"]
+    filter_prefix       = "docs/"
+  }
+  depends_on = [aws_lambda_permission.s3_ingest]
 }
 
 # ───────────── Frontend (S3 + CloudFront) ─────────────
