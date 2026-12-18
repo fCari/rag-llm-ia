@@ -3,7 +3,7 @@ version: 0.2
 phases:
   install:
     runtime-versions:
-      nodejs: 20
+      nodejs: 22
   build:
     commands:
       # 1) Lambdas: tests + bundle. Se empaquetan SOLO index.js e index.js.map de cada una

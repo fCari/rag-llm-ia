@@ -180,7 +180,7 @@ resource "aws_iam_role_policy" "lambda" {
 resource "aws_lambda_function" "rag" {
   function_name    = "${local.name}-api"
   role             = aws_iam_role.lambda.arn
-  runtime          = "nodejs20.x"
+  runtime          = "nodejs22.x"
   handler          = "index.handler"
   timeout          = 30
   memory_size      = 512
@@ -259,7 +259,7 @@ resource "aws_iam_role_policy" "ingest" {
 resource "aws_lambda_function" "ingest" {
   function_name    = "${local.name}-ingest"
   role             = aws_iam_role.ingest.arn
-  runtime          = "nodejs20.x"
+  runtime          = "nodejs22.x"
   handler          = "index.handler"
   timeout          = 300
   memory_size      = 1024
