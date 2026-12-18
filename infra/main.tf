@@ -170,7 +170,7 @@ resource "aws_iam_role_policy" "lambda" {
       },
       {
         Effect   = "Allow"
-        Action   = ["bedrock:InvokeModel", "bedrock:Converse"]
+        Action   = ["bedrock:InvokeModel"]
         Resource = "*"
       }
     ]

@@ -111,8 +111,16 @@ async function chat({ question, history = [] }) {
   }
 
   const context = hits.map((h, i) => `[${i + 1}] (${h.title})\n${h.text}`).join("\n\n---\n\n");
+  // Bedrock exige que la conversación empiece con "user" y alterne roles
+  const past = [];
+  for (const m of history.slice(-6)) {
+    if (!m?.text?.trim() || !["user", "assistant"].includes(m.role)) continue;
+    const want = past.length % 2 === 0 ? "user" : "assistant";
+    if (m.role === want) past.push({ role: m.role, content: [{ text: m.text }] });
+  }
+  if (past.length % 2 === 1) past.pop(); // el último mensaje nuevo es "user"
   const messages = [
-    ...history.slice(-6).map((m) => ({ role: m.role, content: [{ text: m.text }] })),
+    ...past,
     { role: "user", content: [{ text: `Contexto:\n${context}\n\nPregunta: ${question}` }] },
   ];
 
@@ -154,6 +162,7 @@ exports.handler = async (event) => {
     return reply(404, { error: "Ruta no encontrada." });
   } catch (err) {
     console.error(err);
-    return reply(500, { error: "Error interno del servidor." });
+    // code = solo el nombre del error (p. ej. AccessDeniedException); el detalle queda en CloudWatch
+    return reply(500, { error: "Error interno del servidor.", code: err?.name });
   }
 };

@@ -67,7 +67,7 @@ async function processOne(key) {
   } catch (err) {
     console.error(err);
     // No se relanza: evita reintentos automáticos de S3 → Lambda sobre un archivo que ya falló
-    await setStatus(docId, "failed", { error: err instanceof UserError ? err.message : "Error al procesar el documento." }).catch(() => {});
+    await setStatus(docId, "failed", { error: err instanceof UserError ? err.message : `Error al procesar el documento (${err?.name || "desconocido"}).` }).catch(() => {});
   }
 }
 
